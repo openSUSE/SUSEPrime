@@ -393,6 +393,8 @@ function common_set {
             modprobe -r $nvidia_modules && break
             if [ $try -eq $last ]; then
                 echo "NVIDIA kernel modules cannot be unloaded (tried $last times). Your machine may need a reboot."
+            else
+                sleep 1
             fi
         done
         nvpwr 0
@@ -540,6 +542,10 @@ case $type in
             #GDM_mode
             if [ "$(systemctl status display-manager | grep gdm)" > /dev/null ]; then
                 $0 user_logout_waiter $type gdm $user &
+                logging "user_logout_waiter: started"
+            #PlasmaLogin_mode
+            elif [ "$(systemctl status display-manager | grep plasmalogin)" > /dev/null ]; then
+                $0 user_logout_waiter $type plasmalogin $user &
                 logging "user_logout_waiter: started"
             #SDDM_mode
             elif [ "$(systemctl status display-manager | grep sddm)" > /dev/null ]; then
@@ -814,6 +820,15 @@ case $type in
                 logging "user_logout_waiter: X restart detected, preparing switch to $2"
             ;;
 
+            plasmalogin )
+                #PlasmaLogin_mode
+                until [ "$(journalctl --since "$currtime" -e | grep -e "pam_unix(plasmalogin:session): session closed" \
+                                                                    -e "pam_unix(plasmalogin-autologin:session): session closed")" > /dev/null ]; do
+                    sleep 0.5s
+                done
+                logging "user_logout_waiter: X restart detected, preparing switch to $2"
+            ;;
+
             lightdm  )
                 #lightdm_mode
                 until [ "$(journalctl --since "$currtime" -e | grep "pam_unix(lightdm.*:session): session closed")" > /dev/null ]; do
@@ -843,6 +858,13 @@ case $type in
         echo $2 > /etc/prime/current_type
         set_user $4
         systemctl stop display-manager
+        if [ "$3" = "plasmalogin" ]; then
+            plasmalogin_uid=$(id -u plasmalogin 2> /dev/null)
+            if [ -n "$plasmalogin_uid" ]; then
+                loginctl terminate-user plasmalogin 2> /dev/null
+                systemctl stop "user-${plasmalogin_uid}.slice" 2> /dev/null
+            fi
+        fi
         #calling logout_switch or logout_switch_no_dm based on dm_func variable
         $dm_func
     ;;
